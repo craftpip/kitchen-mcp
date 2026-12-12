@@ -30,6 +30,8 @@ The AI never guesses. The server is always the source of truth.
 | 🛒 Shopping Lists | 🔜 | Generate shopping needs from recipes and current inventory |
 | 📅 Meal Planning | 🔜 | Plan meals for the week based on preferences, expiry, and inventory |
 | ⏰ Expiry Tracking | 🔜 | Get notified before food goes bad, use expiring items first |
+| 🏠 Home Inventory | ✅ | Where is everything? Rooms › cabinets › drawers with photos; tools, chargers, medicines, anything |
+| 🖥️ Dashboard | ✅ | Web dashboard at `/`: search, drawer photos, add/move/remove items |
 
 ---
 
@@ -100,12 +102,13 @@ Once connected, the AI can:
 
 ---
 
-## 🛠️ 66 Tools
+## 🛠️ 101 Tools
 
 | Category | 🔧 | What it does |
 |----------|-----|--------------|
 | 💚 System | 2 | Health check, capabilities |
-| 🗺️ Locations | 3 | Rooms, shelves, cabinets, drawers |
+| 🗺️ Locations | 7 | Rooms, shelves, cabinets, drawers, with descriptions |
+| 🏠 Home Items | 10 | Catalog a drawer from a photo, "where is it?", moves, history |
 | 🥕 Ingredients | 4 | Catalog, aliases, search |
 | 📦 Inventory | 7 | Lots, transactions, expiry tracking |
 | 🍞 Equipment | 6 | Appliances, calibration, availability |

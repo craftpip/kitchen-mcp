@@ -1,12 +1,12 @@
 # Kitchen MCP — Agent Skill Guide
 
-> A comprehensive guide to using Kitchen MCP — the authoritative kitchen state server with **80 tools** across **14 categories**.
+> A comprehensive guide to using Kitchen MCP — the authoritative kitchen state server with **101 tools** across **15 categories**.
 
 ---
 
 ## What This Server Does
 
-Kitchen MCP is the **single source of truth** for your kitchen. It manages inventory down to individual lots, stores structured recipes with versioning, tracks cooking sessions step-by-step, runs timers, respects dietary restrictions, scores recipe matches against what's in stock, generates shopping lists, and plans meals across weeks.
+Kitchen MCP is the **single source of truth** for your kitchen — and for where everything in the house is kept. It manages inventory down to individual lots, stores structured recipes with versioning, tracks cooking sessions step-by-step, runs timers, respects dietary restrictions, scores recipe matches against what's in stock, generates shopping lists, and plans meals across weeks.
 
 The LLM talks to the user and decides *which* tool to call. The server does all the math, validation, safety checks, and state management. Never guess kitchen state — always query the server.
 
@@ -56,15 +56,47 @@ If `NTFY_TOPIC` is not set, notifications are silently skipped — no errors, no
 
 ---
 
-### `📍` Locations — 3 tools
+### `📍` Locations — 7 tools
 
-Nested storage hierarchy — rooms, shelves, drawers, bins.
+The whole house as a hierarchy: **floor › room › drawer** (cabinets, shelves, bins or boxes may sit in between). Names are the user's own. Floors have no parent and sort by `position_order` (0 ground, 1 first, -1 basement). Each location can have a `description` saying where exactly it is, and photos.
 
 | Tool | What it does |
 |------|-------------|
-| `kitchen_location_list` | Browse locations, optionally filter by parent |
-| `kitchen_location_get` | Get one location with its children |
-| `kitchen_location_create` | Add a new storage location |
+| `kitchen_location_tree` | Whole house as a tree, to pick a `location_id` or a parent |
+| `kitchen_location_find` | Find locations by (part of) their name |
+| `kitchen_location_list` | Browse locations with their paths, optionally children of one |
+| `kitchen_location_get` | One location with path, description, photos, items and child locations |
+| `kitchen_location_create` | Add a location (nest with `parent_location_id`) |
+| `kitchen_location_update` | Rename, re-describe, change type, or move under another parent |
+| `kitchen_location_archive` | Remove an empty location (refused while it holds anything) |
+
+---
+
+### `🏠` Home Items & Drawer Photos — 10 tools
+
+Kitchen MCP tracks **everything in the house**, not only food: tools, chargers, medicines, documents, stationery. Food stays in Inventory (lots); everything else is an **item** kept in a location. Every add/move/remove is recorded in the item's history.
+
+| Tool | What it does |
+|------|-------------|
+| `kitchen_storage_catalog` | **Photo of a drawer + what's in it, in one call.** Uses `location_id` or creates `new_location`, saves the photo, adds the items. All or nothing. |
+| `kitchen_item_search` | **"Where is the blue screwdriver?"** Matches name, description (colour, size, brand), category, tags, notes and the drawer's name. Also returns matching kitchen food lots. |
+| `kitchen_item_move` | **"I kept it in …"** — record its new place (`to_location_id` or `to_location_name`), or `taken_out: true` when taken and not put back yet |
+| `kitchen_item_add` | Add one item to a location (id or unique name) |
+| `kitchen_item_update` | Change name, description, category, quantity, tags, notes |
+| `kitchen_item_remove` | Used up / thrown / given away (history kept) |
+| `kitchen_item_get` | Item with full history: where it was before |
+| `kitchen_item_list` | Items in a location (and everything inside it), by category, or `unplaced` (taken out) |
+| `kitchen_location_photo_add` | Add another photo to a location |
+| `kitchen_location_photo_delete` | Delete a photo |
+
+**Photos.** Pass exactly one of:
+- `file_path` — the image file the chat platform saved (Hermes: `~/.hermes/profiles/<agent>/cache/images/…`). Only folders in `KITCHEN_PHOTO_IMPORT_DIRS` are allowed.
+- `image_url` — an http(s) URL.
+- `image_base64` — only if you really have the bytes; never try to write base64 yourself.
+
+jpeg, png, webp, gif, heic and avif up to 25 MB. The newest photo becomes the main one.
+
+**Dashboard.** The same server serves a dashboard at `http://<host>:3100/` — search, room/drawer tree, drawer photos, add/move/remove items. Point the user there for browsing.
 
 ---
 
@@ -302,6 +334,48 @@ The score factors: 35% ingredient coverage, 15% equipment, 10% time, 10% prefere
 
 ---
 
+### 📸 "This is my tool drawer" (+ photo)
+
+The user sends a photo of a drawer and says its name, where it is, and what's inside.
+
+```
+1. kitchen_location_tree / kitchen_location_find  → is the drawer (or its room/cabinet) already there?
+2. Look at the photo: list the items you can see. Merge with what the user said.
+   Put distinguishing details (colour, size, brand) in `description`, not the name:
+   name "Screwdriver", description "blue handle, flat head".
+3. kitchen_storage_catalog  → location_id OR new_location {name, description, parent_location_id},
+                               file_path of the photo, items[]
+4. Tell the user what was saved and its path (e.g. "Hall › Hall cabinet › Tool drawer").
+```
+
+If the room or cabinet doesn't exist yet, create it first with `kitchen_location_create`. Ask before guessing a parent.
+
+---
+
+### 🔎 "Where is the blue screwdriver?"
+
+```
+1. kitchen_item_search {query: "blue screwdriver"}
+2. match = all_words → answer with location_path (and description of the drawer if useful)
+   match = partial   → "I don't have a blue one; there's a red screwdriver in …"
+   match = none      → not cataloged; offer to add it once found
+```
+
+---
+
+### ✋ "I took it" / "I kept it in the kitchen drawer"
+
+```
+1. kitchen_item_search        → find the item_id (ask if several match)
+2. kitchen_item_move {item_id, taken_out: true}                     ← took it
+   kitchen_item_move {item_id, to_location_name: "kitchen drawer"}  ← put it somewhere
+   (AMBIGUOUS_MATCH → ask which one, pass to_location_id)
+```
+
+`kitchen_item_list {unplaced: true}` shows everything taken out and not put back.
+
+---
+
 ### 🥜 "I'm allergic to [X]"
 
 ```
@@ -399,7 +473,8 @@ On error:
 | Domain | Tools | Key Tool |
 |--------|-------|----------|
 | System | 2 | `kitchen_system_health` |
-| Locations | 3 | `kitchen_location_list` |
+| Locations | 7 | `kitchen_location_tree` |
+| Home Items & Photos | 10 | `kitchen_item_search` |
 | Ingredients | 4 | `kitchen_ingredient_search` |
 | Inventory | 7 | `kitchen_inventory_search` |
 | Equipment | 6 | `kitchen_equipment_list` |
@@ -412,7 +487,7 @@ On error:
 | Timers | 9 | `kitchen_timer_create` |
 | Shopping | 11 | `kitchen_shopping_generate_for_recipes` |
 | Meal Planning | 11 | `kitchen_meal_plan_generate` |
-| **Total** | **80** | |
+| **Total** | **101** | |
 
 ---
 
@@ -425,4 +500,7 @@ On error:
 - **Restrictions are hard gates**: matching excludes blocked recipes entirely.
 - **Shopping subtracts inventory**: `generate_for_recipes` only adds what you're short on.
 - **Validate before commit**: `kitchen_meal_plan_validate` catches issues before activation.
-- **IDs are prefixed**: `lot_` for inventory lots, `spi_` for shopping items, `mpi_` for meal entries, etc.
+- **Food vs things**: food goes in inventory lots (`kitchen_inventory_*`); everything else is an item (`kitchen_item_*`). `kitchen_item_search` searches both.
+- **Details go in description**: "blue", "small", "Bosch" belong in `description`/`tags` so search can tell items apart.
+- **Photo paths**: pass the saved image's `file_path`; don't invent base64.
+- **IDs are prefixed**: `item_` for home items, `photo_` for photos, `lot_` for inventory lots, `spi_` for shopping items, `mpi_` for meal entries, etc.

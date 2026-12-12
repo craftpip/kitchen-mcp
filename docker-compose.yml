@@ -7,10 +7,14 @@ services:
     environment:
       - KITCHEN_PORT=3100
       - KITCHEN_HTTP=1
+      # Folders the photo tools may read from (colon-separated). Hermes saves
+      # images people send in chat to <profile>/cache/images.
+      - KITCHEN_PHOTO_IMPORT_DIRS=/home/boniface/.hermes/profiles/mist/cache/images
     volumes:
       - ./src:/app/src
       - ./tsconfig.json:/app/tsconfig.json
       - kitchen-data:/app/data
+      - /home/boniface/.hermes/profiles/mist/cache/images:/home/boniface/.hermes/profiles/mist/cache/images:ro
     command: ["npx", "tsx", "src/index.ts", "--http"]
     restart: unless-stopped
 

@@ -3,7 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
-import { createMcpExpressApp } from '@modelcontextprotocol/sdk/server/express.js';
+import express from 'express';
 import type Database from 'better-sqlite3';
 import { createDatabase } from '../infrastructure/database/connection.js';
 import { runMigrations } from '../infrastructure/database/migrate.js';
@@ -21,6 +21,8 @@ import { registerSessionTools } from './tools/sessions.js';
 import { registerTimerTools } from './tools/timers.js';
 import { registerShoppingTools } from './tools/shopping.js';
 import { registerMealPlanningTools } from './tools/mealplanning.js';
+import { registerItemTools } from './tools/items.js';
+import { mountDashboard } from '../dashboard/routes.js';
 import { createChildLogger } from '../infrastructure/logging.js';
 
 const log = createChildLogger('server');
@@ -54,6 +56,7 @@ export function createServer(): McpServer {
   registerTimerTools(ctx);
   registerShoppingTools(ctx);
   registerMealPlanningTools(ctx);
+  registerItemTools(ctx);
 
   return mcpServer;
 }
@@ -83,7 +86,15 @@ export async function startStdio(): Promise<void> {
 export async function startHttp(port: number = 3100): Promise<void> {
   log.info({ port }, 'starting kitchen-mcp server (http)');
 
-  const app = createMcpExpressApp({ host: '0.0.0.0' });
+  // Bound to 0.0.0.0 for LAN access (no DNS-rebinding guard, same as before).
+  // Bigger JSON limit on /mcp so photos can be sent as base64.
+  const app = express();
+  app.use('/mcp', express.json({ limit: '40mb' }));
+
+  const dashboardDb = createDatabase();
+  runMigrations(dashboardDb);
+  mountDashboard(app, dashboardDb);
+
   const transports: Record<string, StreamableHTTPServerTransport> = {};
 
   app.post('/mcp', async (req, res) => {
@@ -143,7 +154,7 @@ export async function startHttp(port: number = 3100): Promise<void> {
   });
 
   app.listen(port, '0.0.0.0', () => {
-    log.info({ port }, `kitchen-mcp listening on http://127.0.0.1:${port}/mcp`);
+    log.info({ port }, `kitchen-mcp listening on http://127.0.0.1:${port}/mcp (dashboard at /)`);
   });
 
   process.on('SIGINT', async () => {

@@ -53,7 +53,9 @@ export function registerSystemTools(ctx: ServerContext): void {
     {},
     async () => {
       const capabilities = [
-        'system',
+        'system', 'locations', 'ingredients', 'inventory', 'equipment', 'measurements', 'recipes',
+        'restrictions', 'preferences', 'matching', 'sessions', 'timers', 'shopping', 'meal_planning',
+        'home_items', 'location_photos', 'dashboard',
       ];
 
       return {

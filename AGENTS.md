@@ -2,14 +2,16 @@
 
 ## Project Overview
 
-Kitchen MCP — a local-first Model Context Protocol server that gives an external LLM structured kitchen knowledge and controlled kitchen operations. Inventory, recipes, equipment, cooking sessions, timers, restrictions, preferences, shopping lists, meal plans, recipe matching, and push notifications. The server is the source of truth for all kitchen state — the LLM never is.
+Kitchen MCP — a local-first Model Context Protocol server that gives an external LLM structured kitchen knowledge and controlled kitchen operations, and tracks where everything in the house is kept (home items in rooms › cabinets › drawers, with drawer photos and a web dashboard). Inventory, recipes, equipment, cooking sessions, timers, restrictions, preferences, shopping lists, meal plans, recipe matching, and push notifications. The server is the source of truth for all kitchen state — the LLM never is.
 
 ## Commands
 
 - Typecheck: `npx tsc --noEmit`
 - Build: `npm run build`
 - Dev: `npm run dev`
-- Test: `npm test`
+- Test: `npm test` — on lap the host node_modules has a musl better-sqlite3 build, so run tests in the image instead:
+  `docker run --rm -v $PWD/src:/app/src:ro -v $PWD/tests:/app/tests:ro -v $PWD/vitest.config.ts:/app/vitest.config.ts:ro kitchen-mcp-kitchen-mcp sh -c 'npx tsc --noEmit -p . && npx vitest run'`
+- Dashboard: `http://<host>:3100/` (JSON API under `/api`, photos under `/photos`)
 - Run (stdio): `npm start`
 - Run (HTTP): `npm run dev -- --http` or `node dist/index.js --http`
 - Docker restart: `docker restart kitchen-mcp`
@@ -26,7 +28,8 @@ kitchen-mcp/
 │   │   └── tools/
 │   │       ├── handler.ts          # toolHandler wrapper (catches errors → structured JSON)
 │   │       ├── system.ts           # health + capabilities (2 tools)
-│   │       ├── locations.ts        # location CRUD + tree (3 tools)
+│   │       ├── locations.ts        # location CRUD, tree, find, archive (7 tools)
+│   │       ├── items.ts            # home items, drawer catalog, photos (10 tools)
 │   │       ├── ingredients.ts      # ingredient catalog + alias search (4 tools)
 │   │       ├── inventory.ts        # lot-level inventory + transactions (7 tools)
 │   │       ├── equipment.ts        # equipment + calibration (6 tools)
@@ -39,8 +42,13 @@ kitchen-mcp/
 │   │       ├── timers.ts           # kitchen timers (9 tools)
 │   │       ├── shopping.ts         # shopping list CRUD + generation (11 tools)
 │   │       └── mealplanning.ts     # meal plan CRUD + auto-generate (11 tools)
+│   ├── dashboard/
+│   │   ├── routes.ts               # /api JSON routes, /photos, serves index.html at /
+│   │   └── index.html              # single-page home inventory dashboard (vanilla JS)
 │   ├── domain/
 │   │   ├── locations/              # service.ts, types.ts
+│   │   ├── items/                  # service.ts — home items, search, history
+│   │   ├── photos/                 # service.ts — location photos, import from path/url/base64
 │   │   ├── ingredients/            # service.ts, types.ts
 │   │   ├── inventory/              # service.ts, types.ts
 │   │   ├── equipment/              # service.ts, types.ts
@@ -53,8 +61,8 @@ kitchen-mcp/
 │   ├── infrastructure/
 │   │   ├── database/
 │   │   │   ├── connection.ts       # SQLite WAL, FK, busy_timeout
-│   │   │   ├── migrate.ts          # 8 migrations
-│   │   │   └── migrations/         # 001–008
+│   │   │   ├── migrate.ts          # 9 migrations
+│   │   │   └── migrations/         # 001–009
 │   │   ├── audit.ts                # audit log write + query
 │   │   ├── idempotency.ts          # hash-based dedup with TTL
 │   │   ├── logging.ts              # pino logger
@@ -73,8 +81,9 @@ kitchen-mcp/
 │       ├── ids.test.ts             # UUID ID generation
 │       ├── response.test.ts        # success/error/confirmation envelope
 │       ├── shopping.test.ts        # ShoppingService (28 tests)
-│       └── mealplanning.test.ts    # MealPlanService (25 tests)
-├── data/                           # kitchen.db (Docker volume mount)
+│       ├── mealplanning.test.ts    # MealPlanService (25 tests)
+│       └── items.test.ts           # home items, locations, photos (12 tests)
+├── data/                           # kitchen.db + photos/ (Docker volume mount)
 ├── Dockerfile                      # node:20, native deps
 ├── docker-compose.yml              # source mount, port 3100, kitchen-data volume
 ├── KITCHEN_MCP_ARCHITECTURE.md     # Full architecture spec (3300+ lines)
@@ -100,7 +109,11 @@ kitchen-mcp/
 - Node >=20 required
 - Server runs via `tsx` in Docker (source mounted, no rebuild needed for source changes only)
 - HTTP transport uses `0.0.0.0` host to disable DNS rebinding for LAN access
-- Docker container is `kitchen-mcp`, data persists in `kitchen-mcp_kitchen-data` volume
+- Docker container is `kitchen-mcp`, data persists in `kitchen-mcp_kitchen-data` volume (database and `photos/`)
+- Food is inventory lots (ingredient-based); everything else in the house is an `items` row. Items are never hard-deleted — `remove` sets `active = 0`, and every add/move/update/remove writes an `item_events` row
+- Photo tools read server files only from `KITCHEN_PHOTO_IMPORT_DIRS` (colon-separated). docker-compose mounts Mist's Hermes image cache read-only at the same path; add other agents' `cache/images` folders the same way
+- Photos are checked by magic bytes, max 25 MB, stored as `data/photos/<photo_id>.<ext>`
+- The HTTP app uses plain express (not `createMcpExpressApp`) so `/mcp` can take 40 MB JSON bodies; the dashboard uses one shared DB connection
 
 ## Known Issues
 
@@ -109,7 +122,7 @@ kitchen-mcp/
 - No timer tick/polling mechanism is wired up — `kitchen_timer_tick` must be called manually or by the agent to expire timers
 - `session_ingredient_reservations` table exists but reservation logic is not wired into `session_start` yet — sessions don't actually reserve inventory on start
 - Each HTTP request creates a fresh MCP server + DB connection — no connection pooling or shared state between requests
-- Tests are minimal (only 3 test files: errors, response, ids)
+- The dashboard has no login — anyone on the LAN who can reach port 3100 can edit (same as the MCP endpoint)
 
 ## Archived Decisions
 

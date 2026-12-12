@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Home Inventory · Kitchen MCP</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #fff; --ink: #1f2328; --muted: #6a6f76; --line: #e3e1dc;
+    --accent: #2f6f5e; --accent-soft: #e3f0ec; --warn: #a1452c; --warn-soft: #f8e9e4; --radius: 10px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #16181b; --panel: #1f2226; --ink: #e8e6e3; --muted: #9aa0a6; --line: #30343a;
+      --accent: #6cc0a6; --accent-soft: #20332d; --warn: #ef8f72; --warn-soft: #3a241e; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  header { position: sticky; top: 0; z-index: 5; background: var(--panel); border-bottom: 1px solid var(--line);
+    display: flex; gap: 12px; align-items: center; padding: 10px 16px; }
+  header h1 { font-size: 16px; margin: 0; white-space: nowrap; }
+  #search { flex: 1; max-width: 560px; padding: 9px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
+  #stats { color: var(--muted); font-size: 13px; white-space: nowrap; }
+  #menuBtn { display: none; }
+  .layout { display: grid; grid-template-columns: 290px 1fr; min-height: calc(100vh - 56px); }
+  aside { border-right: 1px solid var(--line); padding: 12px 8px; background: var(--panel); overflow: auto; }
+  main { padding: 18px 22px 60px; max-width: 1100px; }
+  .tree ul { list-style: none; margin: 0; padding-left: 14px; }
+  .tree > ul { padding-left: 0; }
+  .node { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 7px; cursor: pointer; }
+  .node:hover { background: var(--bg); }
+  .node.sel { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .node .n { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .count { font-size: 12px; color: var(--muted); }
+  .twisty { width: 14px; text-align: center; color: var(--muted); font-size: 11px; }
+  .side-actions { display: flex; flex-direction: column; gap: 6px; padding: 10px 8px; border-top: 1px solid var(--line); margin-top: 10px; }
+  .btn { border: 1px solid var(--line); background: var(--panel); padding: 7px 12px; border-radius: 8px; cursor: pointer; }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.danger { color: var(--warn); }
+  .btn.small { padding: 3px 9px; font-size: 13px; }
+  .crumbs { color: var(--muted); font-size: 13px; margin-bottom: 4px; }
+  .crumbs a { color: inherit; cursor: pointer; text-decoration: none; }
+  .crumbs a:hover { color: var(--accent); }
+  h2 { margin: 0 0 4px; font-size: 22px; }
+  .desc { color: var(--muted); margin: 0 0 14px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; margin: 14px 0; }
+  .card h3 { margin: 0 0 10px; font-size: 14px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+  .photo { position: relative; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); background: var(--bg); aspect-ratio: 4/3; }
+  .photo img { width: 100%; height: 100%; object-fit: cover; display: block; cursor: zoom-in; }
+  .photo .badge { position: absolute; left: 6px; top: 6px; background: var(--accent); color: #fff; font-size: 11px; padding: 1px 7px; border-radius: 10px; }
+  .photo .del { position: absolute; right: 6px; top: 6px; }
+  .drop { border: 2px dashed var(--line); border-radius: 8px; display: flex; flex-direction: column; gap: 2px; align-items: center; justify-content: center;
+    color: var(--muted); aspect-ratio: 4/3; cursor: pointer; text-align: center; padding: 10px; }
+  .drop.over { border-color: var(--accent); color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; }
+  td.actions { white-space: nowrap; text-align: right; }
+  .item-name { font-weight: 600; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .tag { display: inline-block; font-size: 11px; padding: 0 7px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); margin-right: 3px; }
+  .children { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+  .child { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; cursor: pointer; background: var(--panel); }
+  .child:hover { border-color: var(--accent); }
+  .child .thumb { aspect-ratio: 16/9; background: var(--bg) center/cover no-repeat; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 26px; }
+  .child .meta { padding: 8px 10px; }
+  .result { display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); align-items: flex-start; }
+  .result .thumb { width: 96px; height: 72px; border-radius: 6px; background: var(--bg) center/cover no-repeat; flex: none; border: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: center; font-size: 24px; color: var(--muted); }
+  .where { color: var(--accent); font-weight: 600; cursor: pointer; }
+  .empty { color: var(--muted); padding: 18px 0; text-align: center; }
+  .note { background: var(--warn-soft); color: var(--warn); padding: 8px 12px; border-radius: 8px; margin: 8px 0; font-size: 14px; }
+  dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); padding: 18px; width: min(480px, 94vw); }
+  dialog::backdrop { background: rgba(0,0,0,.45); }
+  dialog h3 { margin: 0 0 12px; }
+  .form { display: grid; gap: 10px; }
+  .form label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+  .form input, .form select, .form textarea { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+  .form .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+  #lightbox { padding: 0; width: auto; max-width: 96vw; background: #000; border: none; }
+  #lightbox img { max-width: 96vw; max-height: 92vh; display: block; }
+  #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg);
+    padding: 9px 16px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 20; }
+  #toast.show { opacity: 1; }
+  @media (max-width: 760px) {
+    #menuBtn { display: inline-block; }
+    #stats { display: none; }
+    .layout { grid-template-columns: 1fr; }
+    aside { display: none; position: fixed; inset: 56px 0 0 0; z-index: 4; }
+    aside.open { display: block; }
+    main { padding: 14px; }
+    .hide-sm { display: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <button class="btn small" id="menuBtn" aria-label="Show places">☰</button>
+  <h1>🏠 Home Inventory</h1>
+  <input id="search" type="search" placeholder="Where is… e.g. blue screwdriver" autocomplete="off">
+  <span id="stats"></span>
+</header>
+<div class="layout">
+  <aside id="aside">
+    <div class="tree" id="tree"></div>
+    <div class="side-actions">
+      <button class="btn" id="unplacedBtn">📤 Taken out (no place)</button>
+      <button class="btn" id="addRootBtn">＋ Add floor</button>
+    </div>
+  </aside>
+  <main id="main"></main>
+</div>
+
+<dialog id="locDlg"><form method="dialog" class="form" id="locForm">
+  <h3 id="locDlgTitle">Location</h3>
+  <label>Name <input name="name" required placeholder="e.g. Tool drawer"></label>
+  <label>Where exactly is it? <textarea name="description" rows="2" placeholder="e.g. hall cabinet, second drawer from top"></textarea></label>
+  <div class="two">
+    <label>Type <select name="location_type">
+      <option>floor</option><option>room</option><option>cabinet</option><option selected>drawer</option><option>shelf</option>
+      <option>bin</option><option>container</option><option>counter</option><option>door</option><option>other</option>
+    </select></label>
+    <label>Inside <select name="parent_location_id"></select></label>
+  </div>
+  <label>Order <input name="position_order" type="number" step="1" value="0" title="Sort order. For floors: 0 ground, 1 first, -1 basement"></label>
+  <div class="dlg-actions"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">Save</button></div>
+</form></dialog>
+
+<dialog id="itemDlg"><form method="dialog" class="form" id="itemForm">
+  <h3 id="itemDlgTitle">Item</h3>
+  <label>Name <input name="name" required placeholder="e.g. Screwdriver"></label>
+  <label>Description <input name="description" placeholder="colour, size, brand… e.g. blue handle, flat head"></label>
+  <div class="two">
+    <label>Category <input name="category" list="cats" placeholder="tools"></label>
+    <label>Quantity <input name="quantity" type="number" min="0" step="any" value="1"></label>
+  </div>
+  <label>Kept in <select name="location_id"></select></label>
+  <label>Tags (comma separated) <input name="tags" placeholder="philips, small"></label>
+  <label>Notes <input name="notes"></label>
+  <datalist id="cats"></datalist>
+  <div class="dlg-actions"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">Save</button></div>
+</form></dialog>
+
+<dialog id="moveDlg"><form method="dialog" class="form">
+  <h3 id="moveTitle">Move</h3>
+  <label>Put it in <select name="location_id" id="moveSel"></select></label>
+  <div class="dlg-actions"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">Move</button></div>
+</form></dialog>
+
+<dialog id="histDlg"><h3 id="histTitle">History</h3><div id="histBody"></div>
+  <div class="dlg-actions"><button class="btn" onclick="this.closest('dialog').close()">Close</button></div></dialog>
+
+<dialog id="lightbox"><img alt=""></dialog>
+<input type="file" id="fileInput" accept="image/*" multiple hidden>
+<div id="toast"></div>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ICON = { floor: '🏢', room: '🚪', cabinet: '🗄️', drawer: '🗃️', shelf: '📚', bin: '🧺', container: '📦', counter: '🧱', door: '🚪', other: '📍' };
+
+let tree = [], flat = [], current = null, expanded = new Set(JSON.parse(localStorage.getItem('km-expanded') || '[]'));
+
+async function api(path, opts = {}) {
+  const res = await fetch('/api' + path, {
+    ...opts,
+    headers: opts.body && !(opts.body instanceof Blob) ? { 'content-type': 'application/json' } : opts.headers,
+    body: opts.body && !(opts.body instanceof Blob) ? JSON.stringify(opts.body) : opts.body,
+  });
+  const json = await res.json().catch(() => ({ ok: false, message: res.statusText }));
+  if (!json.ok) { toast(json.message || 'Error'); throw new Error(json.message); }
+  return json.data;
+}
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2600); }
+
+function flatten(nodes, depth = 0, prefix = '') {
+  const out = [];
+  for (const n of nodes) {
+    const path = prefix ? prefix + ' › ' + n.name : n.name;
+    out.push({ ...n, depth, path });
+    out.push(...flatten(n.children, depth + 1, path));
+  }
+  return out;
+}
+function locOptions(sel, selected, { allowNone = false, noneLabel = '— none —', exclude } = {}) {
+  sel.innerHTML = (allowNone ? `<option value="">${esc(noneLabel)}</option>` : '') +
+    flat.filter((l) => !exclude || !(l.path + ' ›').startsWith(exclude + ' ›'))
+      .map((l) => `<option value="${l.location_id}" ${l.location_id === selected ? 'selected' : ''}>${esc(l.path)}</option>`).join('');
+}
+
+async function loadTree() {
+  tree = await api('/tree');
+  flat = flatten(tree);
+  renderTree();
+  const s = await api('/summary');
+  $('#stats').textContent = `${s.items} items · ${s.locations} places · ${s.photos} photos`;
+  $('#cats').innerHTML = s.categories.map((c) => `<option value="${esc(c.category)}">`).join('');
+  $('#unplacedBtn').textContent = `📤 Taken out (${s.unplaced})`;
+}
+function renderTree() {
+  const draw = (nodes) => '<ul>' + nodes.map((n) => {
+    const open = expanded.has(n.location_id);
+    return `<li><div class="node ${current === n.location_id ? 'sel' : ''}" data-id="${n.location_id}">
+      <span class="twisty" data-tw="${n.location_id}">${n.children.length ? (open ? '▾' : '▸') : ''}</span>
+      <span>${ICON[n.location_type] || '📍'}</span><span class="n">${esc(n.name)}</span>
+      <span class="count">${n.total_item_count || ''}</span></div>
+      ${n.children.length && open ? draw(n.children) : ''}</li>`;
+  }).join('') + '</ul>';
+  $('#tree').innerHTML = tree.length ? draw(tree) : '<div class="empty">No places yet.<br>Add a room to start.</div>';
+}
+$('#tree').addEventListener('click', (e) => {
+  const tw = e.target.closest('[data-tw]');
+  if (tw && tw.textContent) { const id = tw.dataset.tw; expanded.has(id) ? expanded.delete(id) : expanded.add(id); saveExpanded(); renderTree(); return; }
+  const node = e.target.closest('.node'); if (node) go('loc/' + node.dataset.id);
+});
+function saveExpanded() { localStorage.setItem('km-expanded', JSON.stringify([...expanded])); }
+
+function go(hash) { if (location.hash !== '#' + hash) location.hash = hash; else route(); $('#aside').classList.remove('open'); }
+window.addEventListener('hashchange', route);
+
+async function route() {
+  const h = decodeURIComponent(location.hash.slice(1));
+  if (h.startsWith('loc/')) return showLocation(h.slice(4));
+  if (h.startsWith('q/')) { $('#search').value = h.slice(2); return showSearch(h.slice(2)); }
+  if (h === 'unplaced') return showUnplaced();
+  current = null; renderTree(); showHome();
+}
+
+function itemRows(items, { showWhere = false } = {}) {
+  if (!items.length) return '<div class="empty">Nothing here yet.</div>';
+  return `<table><thead><tr><th>Item</th><th class="hide-sm">Category</th><th>Qty</th>${showWhere ? '<th>Where</th>' : ''}<th></th></tr></thead><tbody>` +
+    items.map((i) => `<tr data-item="${i.item_id}">
+      <td><div class="item-name">${esc(i.name)}</div>${i.description ? `<div class="sub">${esc(i.description)}</div>` : ''}
+        ${i.tags.length ? `<div>${i.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
+        ${i.notes ? `<div class="sub">📝 ${esc(i.notes)}</div>` : ''}</td>
+      <td class="hide-sm">${esc(i.category || '')}</td>
+      <td>${i.quantity}${i.unit !== 'piece' ? ' ' + esc(i.unit) : ''}</td>
+      ${showWhere ? `<td>${i.location_id ? `<span class="where" data-go="${i.location_id}">${esc(i.location_path)}</span>` : '<span class="sub">taken out</span>'}</td>` : ''}
+      <td class="actions"><button class="btn small" data-act="move">Move</button>
+        <button class="btn small" data-act="edit">Edit</button>
+        <button class="btn small" data-act="hist" title="History">🕘</button>
+        <button class="btn small danger" data-act="remove" title="Remove">✕</button></td></tr>`).join('') + '</tbody></table>';
+}
+
+async function showHome() {
+  const s = await api('/summary');
+  $('#main').innerHTML = `<h2>Your home</h2><p class="desc">${s.items} items in ${s.locations} places.
+    Ask Mist “where is the blue screwdriver?”, or search above.</p>
+    <div class="card"><h3>Floors</h3><div class="children">${childCards(tree)}</div>
+    ${tree.length ? '' : '<div class="empty">Nothing yet. Use “＋ Add floor” on the left, or send Mist a photo of a drawer.</div>'}</div>
+    ${s.categories.length ? `<div class="card"><h3>Categories</h3><div class="row">${s.categories.map((c) =>
+      `<button class="btn small" data-cat="${esc(c.category)}">${esc(c.category)} · ${c.count}</button>`).join('')}</div></div>` : ''}`;
+}
+function childCards(nodes) {
+  return nodes.map((c) => `<div class="child" data-go="${c.location_id}">
+    <div class="thumb" style="${c.photo_url ? `background-image:url('${c.photo_url}')` : ''}">${c.photo_url ? '' : ICON[c.location_type] || '📍'}</div>
+    <div class="meta"><div class="item-name">${esc(c.name)}</div><div class="sub">${c.total_item_count} items${c.children.length ? ` · ${c.children.length} inside` : ''}</div></div></div>`).join('');
+}
+
+async function showLocation(id) {
+  current = id;
+  let d;
+  try { d = await api('/locations/' + id); } catch { return go(''); }
+  for (const p of d.path.slice(0, -1)) expanded.add(p.location_id);
+  saveExpanded(); renderTree();
+  const node = flat.find((l) => l.location_id === id);
+  const loc = d.location;
+  $('#main').innerHTML = `
+    <div class="crumbs"><a data-home>Home</a>${d.path.slice(0, -1).map((p) => ` › <a data-go="${p.location_id}">${esc(p.name)}</a>`).join('')}</div>
+    <div class="row" style="justify-content:space-between"><h2>${ICON[loc.location_type] || '📍'} ${esc(loc.name)}</h2>
+      <div class="row"><button class="btn small" id="editLoc">Edit</button><button class="btn small danger" id="delLoc">Remove</button></div></div>
+    <p class="desc">${loc.description ? esc(loc.description) : '<i>No description. Say where it is so you can find it later.</i>'}</p>
+    <div class="card"><h3>Photos</h3><div class="photos">
+      ${d.photos.map((p) => `<div class="photo">${p.is_primary ? '<span class="badge">main</span>' : ''}
+        <img src="${p.url}" alt="${esc(p.caption || loc.name)}" loading="lazy">
+        <button class="btn small danger del" data-delphoto="${p.photo_id}" title="Delete photo">✕</button></div>`).join('')}
+      <div class="drop" id="drop"><span style="font-size:22px">📷</span><span>Add photo</span><span class="sub">click or drop</span></div></div></div>
+    <div class="card"><div class="row" style="justify-content:space-between"><h3>Kept here (${d.items.length})</h3>
+      <button class="btn small primary" id="addItem">＋ Add item</button></div>${itemRows(d.items)}</div>
+    <div class="card"><div class="row" style="justify-content:space-between"><h3>Inside ${esc(loc.name)}</h3>
+      <button class="btn small" id="addChild">＋ Add ${loc.location_type === 'floor' ? 'room' : 'drawer / shelf'}</button></div>
+      ${node && node.children.length ? `<div class="children">${childCards(node.children)}</div>` : '<div class="empty">Nothing inside.</div>'}</div>`;
+
+  $('#editLoc').onclick = () => locDialog(loc);
+  $('#delLoc').onclick = async () => { if (!confirm(`Remove "${loc.name}"? It must be empty.`)) return;
+    await api('/locations/' + id, { method: 'DELETE' }); toast('Removed'); await loadTree(); go(loc.parent_location_id ? 'loc/' + loc.parent_location_id : ''); };
+  $('#addItem').onclick = () => itemDialog(null, id);
+  $('#addChild').onclick = () => locDialog(null, id);
+  const drop = $('#drop');
+  drop.onclick = () => { $('#fileInput').dataset.loc = id; $('#fileInput').click(); };
+  drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
+  drop.ondragleave = () => drop.classList.remove('over');
+  drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); upload(id, [...e.dataTransfer.files]); };
+}
+
+async function upload(locId, files) {
+  for (const f of files.filter((f) => f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name))) {
+    toast('Uploading ' + f.name + '…');
+    await api(`/locations/${locId}/photos`, { method: 'POST', body: f, headers: { 'content-type': f.type || 'application/octet-stream' } });
+  }
+  toast('Photo saved'); await loadTree(); if (current === locId) showLocation(locId);
+}
+$('#fileInput').onchange = (e) => { upload(e.target.dataset.loc, [...e.target.files]); e.target.value = ''; };
+
+async function showSearch(q) {
+  current = null; renderTree();
+  if (!q.trim()) return showHome();
+  const r = await api('/items?q=' + encodeURIComponent(q));
+  const thumbs = new Map(flat.map((l) => [l.location_id, l.photo_url]));
+  const photoFor = (id) => { let n = flat.find((l) => l.location_id === id); while (n) { if (n.photo_url) return n.photo_url; n = flat.find((l) => l.location_id === n.parent_location_id); } return null; };
+  $('#main').innerHTML = `<h2>“${esc(q)}”</h2>
+    ${r.match === 'partial' ? '<div class="note">Nothing matched every word. Closest matches:</div>' : ''}
+    ${r.items.length ? r.items.map((i) => { const ph = i.location_id && photoFor(i.location_id); return `<div class="result" data-item="${i.item_id}">
+      <div class="thumb" style="${ph ? `background-image:url('${ph}')` : ''}">${ph ? '' : (i.location_id ? '📍' : '📤')}</div>
+      <div style="flex:1"><div class="item-name">${esc(i.name)} ${i.quantity !== 1 ? `<span class="sub">× ${i.quantity}</span>` : ''}</div>
+        ${i.description ? `<div class="sub">${esc(i.description)}</div>` : ''}
+        <div>${i.location_id ? `📍 <span class="where" data-go="${i.location_id}">${esc(i.location_path)}</span>` : '<span class="sub">📤 taken out, no place yet</span>'}</div></div>
+      <div class="actions"><button class="btn small" data-act="move">Move</button> <button class="btn small" data-act="hist">🕘</button></div></div>`; }).join('')
+      : '<div class="empty">Not found. Maybe it was never cataloged.</div>'}
+    ${r.food_lots.length ? `<div class="card"><h3>Kitchen stock</h3>${r.food_lots.map((f) =>
+      `<div>${esc(f.display_label)} · ${f.quantity_value} ${esc(f.quantity_unit)} ${f.location_path ? `· 📍 <span class="where" data-go="${f.location_id}">${esc(f.location_path)}</span>` : ''}</div>`).join('')}</div>` : ''}`;
+}
+async function showUnplaced() {
+  current = null; renderTree();
+  const r = await api('/items?unplaced=1');
+  $('#main').innerHTML = `<h2>📤 Taken out</h2><p class="desc">Items that were taken out and not put back anywhere yet.</p>
+    <div class="card">${itemRows(r.items, { showWhere: true })}</div>`;
+}
+
+let searchTimer;
+$('#search').addEventListener('input', (e) => { clearTimeout(searchTimer); searchTimer = setTimeout(() => go(e.target.value.trim() ? 'q/' + e.target.value : ''), 250); });
+$('#menuBtn').onclick = () => $('#aside').classList.toggle('open');
+$('#unplacedBtn').onclick = () => go('unplaced');
+$('#addRootBtn').onclick = () => locDialog(null, null, 'floor');
+
+document.addEventListener('click', async (e) => {
+  const g = e.target.closest('[data-go]'); if (g && !e.target.closest('button')) return go('loc/' + g.dataset.go);
+  if (e.target.closest('[data-home]')) return go('');
+  const cat = e.target.closest('[data-cat]'); if (cat) { $('#search').value = cat.dataset.cat; return go('q/' + cat.dataset.cat); }
+  const img = e.target.closest('.photo img'); if (img) { $('#lightbox img').src = img.src; return $('#lightbox').showModal(); }
+  const dp = e.target.closest('[data-delphoto]');
+  if (dp) { if (!confirm('Delete this photo?')) return; await api('/photos/' + dp.dataset.delphoto, { method: 'DELETE' }); await loadTree(); return route(); }
+  const act = e.target.closest('[data-act]'); if (!act) return;
+  const id = act.closest('[data-item]').dataset.item;
+  const { item, history } = await api('/items/' + id);
+  if (act.dataset.act === 'edit') itemDialog(item);
+  if (act.dataset.act === 'move') moveDialog(item);
+  if (act.dataset.act === 'remove') {
+    const reason = prompt(`Remove "${item.name}"? Why (used up, thrown away, given away)?`, '');
+    if (reason === null) return;
+    await api(`/items/${id}?reason=${encodeURIComponent(reason)}`, { method: 'DELETE' }); toast('Removed'); await loadTree(); route();
+  }
+  if (act.dataset.act === 'hist') {
+    $('#histTitle').textContent = item.name;
+    $('#histBody').innerHTML = history.map((h) => `<div style="padding:6px 0;border-bottom:1px solid var(--line)">
+      <b>${esc(h.event_type)}</b> <span class="sub">${new Date(h.created_at).toLocaleString()}</span><br>
+      ${h.from ? 'from ' + esc(h.from) + ' ' : ''}${h.to ? 'to ' + esc(h.to) : ''}${h.event_type === 'moved' && !h.to ? 'taken out' : ''}
+      ${h.note ? `<div class="sub">${esc(h.note)}</div>` : ''}</div>`).join('');
+    $('#histDlg').showModal();
+  }
+});
+$('#lightbox').onclick = () => $('#lightbox').close();
+
+function dialogResult(dlg) { return new Promise((res) => { dlg.addEventListener('close', () => res(dlg.returnValue), { once: true }); dlg.showModal(); }); }
+
+async function locDialog(loc, parentId, type) {
+  const f = $('#locForm').elements;
+  $('#locDlgTitle').textContent = loc ? 'Edit ' + loc.name : 'New place';
+  f.name.value = loc?.name || ''; f.description.value = loc?.description || '';
+  const parentType = flat.find((l) => l.location_id === parentId)?.location_type;
+  f.location_type.value = loc?.location_type || type || (!parentId ? 'floor' : parentType === 'floor' ? 'room' : 'drawer');
+  f.position_order.value = loc?.position_order ?? 0;
+  const self = loc && flat.find((l) => l.location_id === loc.location_id);
+  locOptions(f.parent_location_id, loc ? loc.parent_location_id : parentId, { allowNone: true, noneLabel: '— top level —', exclude: self?.path });
+  if (await dialogResult($('#locDlg')) !== 'ok') return;
+  const body = { name: f.name.value, description: f.description.value, location_type: f.location_type.value, parent_location_id: f.parent_location_id.value, position_order: Number(f.position_order.value || 0) };
+  const d = loc ? await api('/locations/' + loc.location_id, { method: 'PATCH', body }) : await api('/locations', { method: 'POST', body });
+  toast('Saved'); await loadTree(); go('loc/' + d.location.location_id);
+}
+async function itemDialog(item, locId) {
+  const f = $('#itemForm').elements;
+  $('#itemDlgTitle').textContent = item ? 'Edit ' + item.name : 'New item';
+  for (const k of ['name', 'description', 'category', 'notes']) f[k].value = item?.[k] || '';
+  f.quantity.value = item?.quantity ?? 1; f.tags.value = (item?.tags || []).join(', ');
+  locOptions(f.location_id, item ? item.location_id : locId, { allowNone: true, noneLabel: '— no place / taken out —' });
+  if (await dialogResult($('#itemDlg')) !== 'ok') return;
+  const body = { name: f.name.value, description: f.description.value, category: f.category.value, notes: f.notes.value,
+    quantity: Number(f.quantity.value || 1), tags: f.tags.value.split(',').map((t) => t.trim()).filter(Boolean) };
+  if (item) { if (f.location_id.value !== (item.location_id || '')) body.location_id = f.location_id.value;
+    await api('/items/' + item.item_id, { method: 'PATCH', body }); }
+  else await api('/items', { method: 'POST', body: { ...body, location_id: f.location_id.value } });
+  toast('Saved'); await loadTree(); route();
+}
+async function moveDialog(item) {
+  $('#moveTitle').textContent = `Where did you put “${item.name}”?`;
+  locOptions($('#moveSel'), item.location_id, { allowNone: true, noneLabel: '— taken out, no place yet —' });
+  if (await dialogResult($('#moveDlg')) !== 'ok') return;
+  await api('/items/' + item.item_id, { method: 'PATCH', body: { location_id: $('#moveSel').value } });
+  toast('Moved'); await loadTree(); route();
+}
+
+loadTree().then(route);
+</script>
+</body>
+</html>

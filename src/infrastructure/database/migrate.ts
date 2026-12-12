@@ -8,11 +8,12 @@ import { migration005 } from './migrations/005_phase4_restrictions_preferences.j
 import { migration006 } from './migrations/006_phase5_cooking_sessions.js';
 import { migration007 } from './migrations/007_phase8_shopping.js';
 import { migration008 } from './migrations/008_phase8_meal_planning.js';
+import { migration009 } from './migrations/009_home_items.js';
 import { createChildLogger } from '../logging.js';
 
 const log = createChildLogger('migrations');
 
-const migrations = [migration001, migration002, migration003, migration004, migration005, migration006, migration007, migration008];
+const migrations = [migration001, migration002, migration003, migration004, migration005, migration006, migration007, migration008, migration009];
 
 export function getAppliedMigrations(db: Database.Database): number[] {
   const tableExists = db

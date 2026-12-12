@@ -1,4 +1,5 @@
 export const LocationType = {
+  FLOOR: 'floor',
   ROOM: 'room',
   SHELF: 'shelf',
   DRAWER: 'drawer',
@@ -29,6 +30,7 @@ export interface Location {
   household_id: string;
   parent_location_id: string | null;
   name: string;
+  description: string | null;
   location_type: LocationType;
   storage_environment: StorageEnvironment;
   temperature_min_c: number | null;
@@ -47,9 +49,19 @@ export interface CreateLocationInput {
   household_id: string;
   parent_location_id?: string;
   name: string;
+  description?: string;
   location_type: LocationType;
   storage_environment: StorageEnvironment;
   temperature_min_c?: number;
   temperature_max_c?: number;
+  position_order?: number;
+}
+
+export interface UpdateLocationInput {
+  name?: string;
+  description?: string | null;
+  parent_location_id?: string | null;
+  location_type?: LocationType;
+  storage_environment?: StorageEnvironment;
   position_order?: number;
 }
