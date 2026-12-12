@@ -59,6 +59,11 @@
   th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
   th { font-size: 12px; color: var(--muted); font-weight: 600; }
   td.actions { white-space: nowrap; text-align: right; }
+  th.sort { cursor: pointer; user-select: none; }
+  th.sort:hover { color: var(--accent); }
+  .filters { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 4px; }
+  .filters input, .filters select { padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+  .filters input { flex: 1; min-width: 180px; }
   .item-name { font-weight: 600; }
   .sub { color: var(--muted); font-size: 13px; }
   .tag { display: inline-block; font-size: 11px; padding: 0 7px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); margin-right: 3px; }
@@ -108,6 +113,7 @@
   <aside id="aside">
     <div class="tree" id="tree"></div>
     <div class="side-actions">
+      <button class="btn" id="allBtn">📋 All items</button>
       <button class="btn" id="unplacedBtn">📤 Taken out (no place)</button>
       <button class="btn" id="addRootBtn">＋ Add floor</button>
     </div>
@@ -227,6 +233,7 @@ async function route() {
   if (h.startsWith('loc/')) return showLocation(h.slice(4));
   if (h.startsWith('q/')) { $('#search').value = h.slice(2); return showSearch(h.slice(2)); }
   if (h === 'unplaced') return showUnplaced();
+  if (h === 'all') return showAll();
   current = null; renderTree(); showHome();
 }
 
@@ -324,6 +331,67 @@ async function showSearch(q) {
     ${r.food_lots.length ? `<div class="card"><h3>Kitchen stock</h3>${r.food_lots.map((f) =>
       `<div>${esc(f.display_label)} · ${f.quantity_value} ${esc(f.quantity_unit)} ${f.location_path ? `· 📍 <span class="where" data-go="${f.location_id}">${esc(f.location_path)}</span>` : ''}</div>`).join('')}</div>` : ''}`;
 }
+const allState = { text: '', category: '', floor: '', sort: 'name', dir: 1 };
+const SORTS = [['name', 'Name'], ['category', 'Category'], ['quantity', 'Quantity'], ['where', 'Place'], ['floor', 'Floor'],
+  ['updated_at', 'Last changed'], ['created_at', 'Date added']];
+async function showAll() {
+  current = null; renderTree();
+  const r = await api('/items?all=1');
+  const byId = new Map(flat.map((l) => [l.location_id, l]));
+  const floorOf = (i) => (i.location_id && byId.get(i.location_id) ? byId.get(i.location_id).path.split(' › ')[0] : '');
+  const rows = r.items.map((i) => ({ ...i, floor: floorOf(i), where: i.location_path || '' }));
+  const cats = [...new Set(rows.map((i) => i.category).filter(Boolean))].sort();
+  const floors = [...new Set(rows.map((i) => i.floor).filter(Boolean))];
+  $('#main').innerHTML = `<h2>📋 All items</h2>
+    <div class="filters">
+      <input id="allText" type="search" placeholder="Filter by name, description, tag or place…" value="${esc(allState.text)}">
+      <select id="allCat"><option value="">All categories</option>${cats.map((c) => `<option ${c === allState.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+      <select id="allFloor"><option value="">All floors</option>${floors.map((f) => `<option ${f === allState.floor ? 'selected' : ''}>${esc(f)}</option>`).join('')}<option value="__none" ${allState.floor === '__none' ? 'selected' : ''}>Taken out</option></select>
+      <select id="allSort">${SORTS.map(([k, label]) => `<option value="${k}" ${k === allState.sort ? 'selected' : ''}>Sort: ${label}</option>`).join('')}</select>
+      <button class="btn" id="allDir" title="Reverse order">${allState.dir > 0 ? '▲ A→Z' : '▼ Z→A'}</button>
+    </div>
+    <div class="sub" id="allCount"></div>
+    <div class="card" id="allTable"></div>`;
+  const draw = () => {
+    const t = allState.text.toLowerCase().trim();
+    const list = rows.filter((i) =>
+      (!allState.category || i.category === allState.category) &&
+      (!allState.floor || (allState.floor === '__none' ? !i.location_id : i.floor === allState.floor)) &&
+      (!t || [i.name, i.description, i.notes, i.category, i.where, ...i.tags].join(' ').toLowerCase().includes(t)));
+    const key = allState.sort;
+    list.sort((a, b) => {
+      const x = key === 'quantity' ? a.quantity - b.quantity : key === 'updated_at' || key === 'created_at' ? a[key].localeCompare(b[key])
+        : String(a[key] || '\uffff').localeCompare(String(b[key] || '\uffff'), undefined, { sensitivity: 'base' });
+      return (x || a.name.localeCompare(b.name)) * allState.dir;
+    });
+    $('#allCount').textContent = `${list.length} of ${rows.length} items`;
+    $('#allSort').value = allState.sort;
+    $('#allDir').textContent = allState.dir > 0 ? '▲ ascending' : '▼ descending';
+    const th = (k, label, cls = '') => `<th class="sort ${cls}" data-sort="${k}">${label}${allState.sort === k ? (allState.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`;
+    $('#allTable').innerHTML = list.length ? `<table><thead><tr>${th('name', 'Item')}${th('category', 'Category', 'hide-sm')}${th('quantity', 'Qty')}${th('where', 'Where')}${th('updated_at', 'Changed', 'hide-sm')}<th></th></tr></thead><tbody>` +
+      list.map((i) => `<tr data-item="${i.item_id}">
+        <td><div class="item-name">${esc(i.name)}</div>${i.description ? `<div class="sub">${esc(i.description)}</div>` : ''}
+          ${i.tags.length ? `<div>${i.tags.map((x) => `<span class="tag">${esc(x)}</span>`).join('')}</div>` : ''}</td>
+        <td class="hide-sm">${esc(i.category || '')}</td>
+        <td>${i.quantity}${i.unit !== 'piece' ? ' ' + esc(i.unit) : ''}</td>
+        <td>${i.location_id ? `<span class="where" data-go="${i.location_id}">${esc(i.where)}</span>` : '<span class="sub">📤 taken out</span>'}</td>
+        <td class="hide-sm sub">${new Date(i.updated_at).toLocaleDateString()}</td>
+        <td class="actions"><button class="btn small" data-act="move">Move</button>
+          <button class="btn small" data-act="edit">Edit</button>
+          <button class="btn small" data-act="hist" title="History">🕘</button>
+          <button class="btn small danger" data-act="remove" title="Remove">✕</button></td></tr>`).join('') + '</tbody></table>'
+      : '<div class="empty">No items match.</div>';
+  };
+  $('#allText').oninput = (e) => { allState.text = e.target.value; draw(); };
+  $('#allCat').onchange = (e) => { allState.category = e.target.value; draw(); };
+  $('#allFloor').onchange = (e) => { allState.floor = e.target.value; draw(); };
+  $('#allSort').onchange = (e) => { allState.sort = e.target.value; allState.dir = /_at$/.test(allState.sort) ? -1 : 1; draw(); };
+  $('#allDir').onclick = () => { allState.dir = -allState.dir; draw(); };
+  $('#allTable').onclick = (e) => { const s = e.target.closest('[data-sort]'); if (!s) return;
+    allState.dir = allState.sort === s.dataset.sort ? -allState.dir : 1; allState.sort = s.dataset.sort; draw(); };
+  draw();
+}
+
 async function showUnplaced() {
   current = null; renderTree();
   const r = await api('/items?unplaced=1');
@@ -335,6 +403,7 @@ let searchTimer;
 $('#search').addEventListener('input', (e) => { clearTimeout(searchTimer); searchTimer = setTimeout(() => go(e.target.value.trim() ? 'q/' + e.target.value : ''), 250); });
 $('#menuBtn').onclick = () => $('#aside').classList.toggle('open');
 $('#unplacedBtn').onclick = () => go('unplaced');
+$('#allBtn').onclick = () => go('all');
 $('#addRootBtn').onclick = () => locDialog(null, null, 'floor');
 
 document.addEventListener('click', async (e) => {

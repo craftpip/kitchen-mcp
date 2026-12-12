@@ -153,6 +153,7 @@ export function mountDashboard(app: Express, db: Database.Database): void {
         include_sublocations: req.query.deep !== '0',
         category: str(req.query.category),
         unplaced: req.query.unplaced === '1',
+        limit: req.query.all === '1' ? 100000 : undefined,
       }),
       match: 'all_words',
       food_lots: [],
