@@ -36,6 +36,7 @@
   .side-actions { display: flex; flex-direction: column; gap: 6px; padding: 10px 8px; border-top: 1px solid var(--line); margin-top: 10px; }
   .btn { border: 1px solid var(--line); background: var(--panel); padding: 7px 12px; border-radius: 8px; cursor: pointer; }
   .btn:hover { border-color: var(--accent); }
+  .btn:disabled { opacity: .5; cursor: not-allowed; border-color: var(--line); }
   .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   .btn.danger { color: var(--warn); }
   .btn.small { padding: 3px 9px; font-size: 13px; }
@@ -88,6 +89,29 @@
   .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
   #lightbox { padding: 0; width: auto; max-width: 96vw; background: #000; border: none; }
   #lightbox img { max-width: 96vw; max-height: 92vh; display: block; }
+  .ithumb { width: 44px; height: 44px; border-radius: 6px; object-fit: contain; border: 1px solid var(--line); cursor: zoom-in; flex: none; background: var(--bg); }
+  .namecell { display: flex; gap: 10px; align-items: flex-start; }
+  .photo .tools { position: absolute; left: 6px; bottom: 6px; }
+  .marker { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+  .stage { position: relative; user-select: none; touch-action: none; border-radius: 8px; overflow: hidden; background: #000; line-height: 0; }
+  .stage img { width: 100%; display: block; pointer-events: none; }
+  .bx { position: absolute; border: 2px solid #ffcf33; box-shadow: 0 0 0 1px rgba(0,0,0,.6); cursor: move; }
+  .bx.sel { border-color: #3ddc97; background: rgba(61,220,151,.12); }
+  .bx .lbl { position: absolute; left: -2px; top: -22px; background: #ffcf33; color: #000; font: 600 12px/20px system-ui; padding: 0 6px;
+    border-radius: 4px 4px 0 0; white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+  .bx.sel .lbl { background: #3ddc97; }
+  .bx .hd { position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; background: #fff; border: 2px solid #000; border-radius: 3px; cursor: nwse-resize; }
+  .drawing { position: absolute; border: 2px dashed #fff; pointer-events: none; }
+  .blist { display: grid; gap: 8px; max-height: calc(100vh - 190px); overflow: auto; }
+  .brow { display: grid; grid-template-columns: 64px 1fr auto; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 8px; background: var(--panel); }
+  .brow.sel { border-color: var(--accent); }
+  .brow canvas { width: 64px; height: 64px; object-fit: contain; background: var(--bg); border-radius: 6px; }
+  .brow input, .brow select { width: 100%; padding: 4px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); font-size: 13px; }
+  .brow .f { display: grid; gap: 4px; }
+  .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: sp .8s linear infinite; vertical-align: -2px; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  .settings { max-width: 640px; }
+  .ok { color: var(--accent); }
   #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg);
     padding: 9px 16px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 20; }
   #toast.show { opacity: 1; }
@@ -99,6 +123,8 @@
     aside.open { display: block; }
     main { padding: 14px; }
     .hide-sm { display: none; }
+    .marker { grid-template-columns: 1fr; }
+    .blist { max-height: none; }
   }
 </style>
 </head>
@@ -108,6 +134,7 @@
   <h1>🏠 Home Inventory</h1>
   <input id="search" type="search" placeholder="Where is… e.g. blue screwdriver" autocomplete="off">
   <span id="stats"></span>
+  <button class="btn small" id="settingsBtn" title="Settings">⚙ Settings</button>
 </header>
 <div class="layout">
   <aside id="aside">
@@ -147,6 +174,8 @@
   <label>Kept in <select name="location_id"></select></label>
   <label>Tags (comma separated) <input name="tags" placeholder="philips, small"></label>
   <label>Notes <input name="notes"></label>
+  <div id="itemPic" class="row"></div>
+  <label>Picture of the item <input name="photo" type="file" accept="image/*"></label>
   <datalist id="cats"></datalist>
   <div class="dlg-actions"><button class="btn" value="cancel" formnovalidate>Cancel</button><button class="btn primary" value="ok">Save</button></div>
 </form></dialog>
@@ -234,16 +263,19 @@ async function route() {
   if (h.startsWith('q/')) { $('#search').value = h.slice(2); return showSearch(h.slice(2)); }
   if (h === 'unplaced') return showUnplaced();
   if (h === 'all') return showAll();
+  if (h === 'settings') return showSettings();
+  if (h.startsWith('mark/')) { const [, loc, photo] = h.split('/'); return showMarker(loc, photo); }
   current = null; renderTree(); showHome();
 }
 
+const thumb = (i) => i.photo_url ? `<img class="ithumb" src="${i.photo_url}" alt="${esc(i.name)}" loading="lazy">` : '';
 function itemRows(items, { showWhere = false } = {}) {
   if (!items.length) return '<div class="empty">Nothing here yet.</div>';
   return `<table><thead><tr><th>Item</th><th class="hide-sm">Category</th><th>Qty</th>${showWhere ? '<th>Where</th>' : ''}<th></th></tr></thead><tbody>` +
     items.map((i) => `<tr data-item="${i.item_id}">
-      <td><div class="item-name">${esc(i.name)}</div>${i.description ? `<div class="sub">${esc(i.description)}</div>` : ''}
+      <td><div class="namecell">${thumb(i)}<div><div class="item-name">${esc(i.name)}</div>${i.description ? `<div class="sub">${esc(i.description)}</div>` : ''}
         ${i.tags.length ? `<div>${i.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
-        ${i.notes ? `<div class="sub">📝 ${esc(i.notes)}</div>` : ''}</td>
+        ${i.notes ? `<div class="sub">📝 ${esc(i.notes)}</div>` : ''}</div></div></td>
       <td class="hide-sm">${esc(i.category || '')}</td>
       <td>${i.quantity}${i.unit !== 'piece' ? ' ' + esc(i.unit) : ''}</td>
       ${showWhere ? `<td>${i.location_id ? `<span class="where" data-go="${i.location_id}">${esc(i.location_path)}</span>` : '<span class="sub">taken out</span>'}</td>` : ''}
@@ -284,7 +316,8 @@ async function showLocation(id) {
     <div class="card"><h3>Photos</h3><div class="photos">
       ${d.photos.map((p) => `<div class="photo">${p.is_primary ? '<span class="badge">main</span>' : ''}
         <img src="${p.url}" alt="${esc(p.caption || loc.name)}" loading="lazy">
-        <button class="btn small danger del" data-delphoto="${p.photo_id}" title="Delete photo">✕</button></div>`).join('')}
+        <button class="btn small danger del" data-delphoto="${p.photo_id}" title="Delete photo">✕</button>
+        <button class="btn small tools" data-go-mark="${p.photo_id}" title="Mark each item in this photo and save its picture">✂ Items in photo</button></div>`).join('')}
       <div class="drop" id="drop"><span style="font-size:22px">📷</span><span>Add photo</span><span class="sub">click or drop</span></div></div></div>
     <div class="card"><div class="row" style="justify-content:space-between"><h3>Kept here (${d.items.length})</h3>
       <button class="btn small primary" id="addItem">＋ Add item</button></div>${itemRows(d.items)}</div>
@@ -292,6 +325,7 @@ async function showLocation(id) {
       <button class="btn small" id="addChild">＋ Add ${loc.location_type === 'floor' ? 'room' : 'drawer / shelf'}</button></div>
       ${node && node.children.length ? `<div class="children">${childCards(node.children)}</div>` : '<div class="empty">Nothing inside.</div>'}</div>`;
 
+  document.querySelectorAll('[data-go-mark]').forEach((b) => (b.onclick = () => go(`mark/${id}/${b.dataset.goMark}`)));
   $('#editLoc').onclick = () => locDialog(loc);
   $('#delLoc').onclick = async () => { if (!confirm(`Remove "${loc.name}"? It must be empty.`)) return;
     await api('/locations/' + id, { method: 'DELETE' }); toast('Removed'); await loadTree(); go(loc.parent_location_id ? 'loc/' + loc.parent_location_id : ''); };
@@ -321,8 +355,8 @@ async function showSearch(q) {
   const photoFor = (id) => { let n = flat.find((l) => l.location_id === id); while (n) { if (n.photo_url) return n.photo_url; n = flat.find((l) => l.location_id === n.parent_location_id); } return null; };
   $('#main').innerHTML = `<h2>“${esc(q)}”</h2>
     ${r.match === 'partial' ? '<div class="note">Nothing matched every word. Closest matches:</div>' : ''}
-    ${r.items.length ? r.items.map((i) => { const ph = i.location_id && photoFor(i.location_id); return `<div class="result" data-item="${i.item_id}">
-      <div class="thumb" style="${ph ? `background-image:url('${ph}')` : ''}">${ph ? '' : (i.location_id ? '📍' : '📤')}</div>
+    ${r.items.length ? r.items.map((i) => { const ph = i.photo_url || (i.location_id && photoFor(i.location_id)); return `<div class="result" data-item="${i.item_id}">
+      <div class="thumb ${i.photo_url ? 'has' : ''}" ${i.photo_url ? `data-src="${i.photo_url}" style="cursor:zoom-in;` : 'style="'}${ph ? `background-image:url('${ph}')` : ''}" title="${i.photo_url ? 'Picture of the item' : 'Photo of the place'}">${ph ? '' : (i.location_id ? '📍' : '📤')}</div>
       <div style="flex:1"><div class="item-name">${esc(i.name)} ${i.quantity !== 1 ? `<span class="sub">× ${i.quantity}</span>` : ''}</div>
         ${i.description ? `<div class="sub">${esc(i.description)}</div>` : ''}
         <div>${i.location_id ? `📍 <span class="where" data-go="${i.location_id}">${esc(i.location_path)}</span>` : '<span class="sub">📤 taken out, no place yet</span>'}</div></div>
@@ -370,8 +404,8 @@ async function showAll() {
     const th = (k, label, cls = '') => `<th class="sort ${cls}" data-sort="${k}">${label}${allState.sort === k ? (allState.dir > 0 ? ' ▲' : ' ▼') : ''}</th>`;
     $('#allTable').innerHTML = list.length ? `<table><thead><tr>${th('name', 'Item')}${th('category', 'Category', 'hide-sm')}${th('quantity', 'Qty')}${th('where', 'Where')}${th('updated_at', 'Changed', 'hide-sm')}<th></th></tr></thead><tbody>` +
       list.map((i) => `<tr data-item="${i.item_id}">
-        <td><div class="item-name">${esc(i.name)}</div>${i.description ? `<div class="sub">${esc(i.description)}</div>` : ''}
-          ${i.tags.length ? `<div>${i.tags.map((x) => `<span class="tag">${esc(x)}</span>`).join('')}</div>` : ''}</td>
+        <td><div class="namecell">${thumb(i)}<div><div class="item-name">${esc(i.name)}</div>${i.description ? `<div class="sub">${esc(i.description)}</div>` : ''}
+          ${i.tags.length ? `<div>${i.tags.map((x) => `<span class="tag">${esc(x)}</span>`).join('')}</div>` : ''}</div></div></td>
         <td class="hide-sm">${esc(i.category || '')}</td>
         <td>${i.quantity}${i.unit !== 'piece' ? ' ' + esc(i.unit) : ''}</td>
         <td>${i.location_id ? `<span class="where" data-go="${i.location_id}">${esc(i.where)}</span>` : '<span class="sub">📤 taken out</span>'}</td>
@@ -404,13 +438,14 @@ $('#search').addEventListener('input', (e) => { clearTimeout(searchTimer); searc
 $('#menuBtn').onclick = () => $('#aside').classList.toggle('open');
 $('#unplacedBtn').onclick = () => go('unplaced');
 $('#allBtn').onclick = () => go('all');
+$('#settingsBtn').onclick = () => go('settings');
 $('#addRootBtn').onclick = () => locDialog(null, null, 'floor');
 
 document.addEventListener('click', async (e) => {
   const g = e.target.closest('[data-go]'); if (g && !e.target.closest('button')) return go('loc/' + g.dataset.go);
   if (e.target.closest('[data-home]')) return go('');
   const cat = e.target.closest('[data-cat]'); if (cat) { $('#search').value = cat.dataset.cat; return go('q/' + cat.dataset.cat); }
-  const img = e.target.closest('.photo img'); if (img) { $('#lightbox img').src = img.src; return $('#lightbox').showModal(); }
+  const img = e.target.closest('.photo img, .ithumb, .result .thumb.has'); if (img) { e.stopPropagation(); $('#lightbox img').src = img.src || img.dataset.src; return $('#lightbox').showModal(); }
   const dp = e.target.closest('[data-delphoto]');
   if (dp) { if (!confirm('Delete this photo?')) return; await api('/photos/' + dp.dataset.delphoto, { method: 'DELETE' }); await loadTree(); return route(); }
   const act = e.target.closest('[data-act]'); if (!act) return;
@@ -456,12 +491,20 @@ async function itemDialog(item, locId) {
   for (const k of ['name', 'description', 'category', 'notes']) f[k].value = item?.[k] || '';
   f.quantity.value = item?.quantity ?? 1; f.tags.value = (item?.tags || []).join(', ');
   locOptions(f.location_id, item ? item.location_id : locId, { allowNone: true, noneLabel: '— no place / taken out —' });
+  f.photo.value = '';
+  let dropPic = false;
+  $('#itemPic').innerHTML = item?.photo_url ? `<img class="ithumb" src="${item.photo_url}" alt=""><button type="button" class="btn small danger" id="rmPic">Remove picture</button>` : '';
+  if (item?.photo_url) $('#rmPic').onclick = () => { dropPic = true; $('#itemPic').innerHTML = '<span class="sub">Picture will be removed</span>'; };
   if (await dialogResult($('#itemDlg')) !== 'ok') return;
+  const pic = f.photo.files[0];
   const body = { name: f.name.value, description: f.description.value, category: f.category.value, notes: f.notes.value,
     quantity: Number(f.quantity.value || 1), tags: f.tags.value.split(',').map((t) => t.trim()).filter(Boolean) };
+  let saved;
   if (item) { if (f.location_id.value !== (item.location_id || '')) body.location_id = f.location_id.value;
-    await api('/items/' + item.item_id, { method: 'PATCH', body }); }
-  else await api('/items', { method: 'POST', body: { ...body, location_id: f.location_id.value } });
+    saved = await api('/items/' + item.item_id, { method: 'PATCH', body }); }
+  else saved = await api('/items', { method: 'POST', body: { ...body, location_id: f.location_id.value } });
+  if (pic) await api(`/items/${saved.item_id}/photo`, { method: 'POST', body: pic, headers: { 'content-type': pic.type || 'application/octet-stream' } });
+  else if (dropPic) await api(`/items/${saved.item_id}/photo`, { method: 'DELETE' });
   toast('Saved'); await loadTree(); route();
 }
 async function moveDialog(item) {
@@ -470,6 +513,211 @@ async function moveDialog(item) {
   if (await dialogResult($('#moveDlg')) !== 'ok') return;
   await api('/items/' + item.item_id, { method: 'PATCH', body: { location_id: $('#moveSel').value } });
   toast('Moved'); await loadTree(); route();
+}
+
+// ── Settings: the AI model used to find items in photos ──
+async function showSettings() {
+  current = null; renderTree();
+  const { llm } = await api('/settings');
+  $('#main').innerHTML = `<div class="settings"><h2>⚙ Settings</h2>
+    <div class="card"><h3>AI model for photos</h3>
+      <p class="sub" style="margin-top:0">Used by “✂ Items in photo” to find each item in a drawer photo and draw a box around it.
+        Any OpenAI-compatible API works (OpenAI, Ollama, llama.cpp, LM Studio, OpenRouter, your own). The model must accept images.</p>
+      <form class="form" id="llmForm" onsubmit="return false">
+        <label>Base URL <input name="base_url" placeholder="https://api.openai.com/v1" value="${esc(llm.base_url)}"></label>
+        <label>API key <input name="api_key" type="password" autocomplete="off"
+          placeholder="${llm.has_key ? 'saved (' + esc(llm.key_hint) + ') — leave empty to keep' : 'leave empty if the API needs none'}"></label>
+        ${llm.has_key ? '<label class="row" style="display:flex;color:inherit"><input type="checkbox" name="clear_key" style="width:auto"> Remove the saved key</label>' : ''}
+        <label>Model <div class="row" style="flex-wrap:nowrap"><input name="model" list="modelList" placeholder="e.g. gpt-4.1-mini" value="${esc(llm.model)}" style="flex:1">
+          <button type="button" class="btn small" id="loadModels">Load list</button></div></label>
+        <datalist id="modelList"></datalist>
+        <div class="row"><button type="button" class="btn primary" id="saveLlm">Save</button>
+          <button type="button" class="btn" id="testLlm">Test</button><span id="llmMsg" class="sub"></span></div>
+      </form></div></div>`;
+  const f = $('#llmForm').elements;
+  const msg = (t, ok) => { $('#llmMsg').innerHTML = t; $('#llmMsg').className = ok ? 'ok' : 'sub'; };
+  const save = () => api('/settings/llm', { method: 'PUT', body: { base_url: f.base_url.value, model: f.model.value,
+    ...(f.api_key.value ? { api_key: f.api_key.value } : f.clear_key?.checked ? { api_key: '' } : {}) } });
+  $('#loadModels').onclick = async () => {
+    msg('<span class="spin"></span> Loading models…');
+    try {
+      const ids = await api('/settings/llm/models', { method: 'POST', body: { base_url: f.base_url.value, api_key: f.api_key.value } });
+      $('#modelList').innerHTML = ids.map((m) => `<option value="${esc(m)}">`).join('');
+      msg(`${ids.length} models found. Click the Model box to pick one.`, true);
+    } catch (e) { msg(esc(e.message)); }
+  };
+  $('#saveLlm').onclick = async () => { await save(); toast('Saved'); showSettings(); };
+  $('#testLlm').onclick = async () => {
+    msg('<span class="spin"></span> Saving and asking the model…');
+    try { await save(); const r = await api('/settings/llm/test', { method: 'POST' });
+      msg(`✓ ${esc(r.model)} answered “${esc(r.reply.trim())}” in ${(r.ms / 1000).toFixed(1)} s`, true);
+    } catch (e) { msg(esc(e.message)); }
+  };
+}
+
+// ── Mark items in a drawer photo: boxes → one cropped picture per item ──
+async function showMarker(locId, photoId) {
+  current = locId; renderTree();
+  const [d, { llm }] = await Promise.all([api('/locations/' + locId), api('/settings')]);
+  const photo = d.photos.find((p) => p.photo_id === photoId);
+  if (!photo) return go('loc/' + locId);
+  const known = d.items;
+  // Items already cropped from this photo come back as boxes
+  let boxes = known.filter((i) => i.photo_source_id === photoId && i.photo_box)
+    .map((i) => ({ box: [...i.photo_box], name: i.name, category: i.category || '', item_id: i.item_id, dirty: false }));
+  let sel = -1;
+
+  $('#main').innerHTML = `
+    <div class="crumbs"><a data-go="${locId}">← ${esc(d.location.name)}</a></div>
+    <div class="row" style="justify-content:space-between;margin-bottom:10px"><h2>✂ Items in this photo</h2>
+      <div class="row">
+        <button class="btn" id="aiFind" ${llm.configured ? '' : 'disabled title="Set up a model in Settings first"'}>🔍 Find items with AI</button>
+        <button class="btn primary" id="saveMarks">Save pictures</button></div></div>
+    <p class="sub" style="margin-top:0">${llm.configured ? `AI: ${esc(llm.model)}. ` : 'No AI model yet: <a href="#settings">set one up in Settings</a>. '}
+      Drag on the photo to draw a box. Drag a box to move it, its corner to resize. Each box becomes that item's picture.</p>
+    <div id="aiMsg"></div>
+    <div class="marker"><div class="stage" id="stage"><img id="mimg" src="${photo.url}" alt=""></div>
+      <div><div class="blist" id="blist"></div></div></div>`;
+
+  const img = $('#mimg'), stage = $('#stage');
+  await new Promise((r) => (img.complete && img.naturalWidth ? r() : (img.onload = r)));
+  if (!img.naturalWidth) { $('#aiMsg').innerHTML = '<div class="note">This browser cannot show this photo format (HEIC?). Upload a JPEG instead.</div>'; return; }
+
+  const itemOpts = (b) => `<option value="">＋ new item</option>` + known.map((i) =>
+    `<option value="${i.item_id}" ${i.item_id === b.item_id ? 'selected' : ''}>${esc(i.name)}</option>`).join('');
+  const matchItem = (name) => known.find((i) => i.name.toLowerCase() === name.toLowerCase());
+
+  function crop(b, maxSide = 640) {
+    const W = img.naturalWidth, H = img.naturalHeight;
+    const sx = (b.box[0] / 1000) * W, sy = (b.box[1] / 1000) * H, sw = ((b.box[2] - b.box[0]) / 1000) * W, sh = ((b.box[3] - b.box[1]) / 1000) * H;
+    const k = Math.min(1, maxSide / Math.max(sw, sh));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(sw * k)); c.height = Math.max(1, Math.round(sh * k));
+    c.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+    return c;
+  }
+  function drawBoxes() {
+    stage.querySelectorAll('.bx').forEach((n) => n.remove());
+    boxes.forEach((b, i) => {
+      const el = document.createElement('div');
+      el.className = 'bx' + (i === sel ? ' sel' : ''); el.dataset.i = i;
+      Object.assign(el.style, { left: b.box[0] / 10 + '%', top: b.box[1] / 10 + '%', width: (b.box[2] - b.box[0]) / 10 + '%', height: (b.box[3] - b.box[1]) / 10 + '%' });
+      el.innerHTML = `<span class="lbl">${i + 1}. ${esc(b.name || '?')}</span><span class="hd"></span>`;
+      stage.appendChild(el);
+    });
+  }
+  function drawList() {
+    $('#blist').innerHTML = boxes.length ? boxes.map((b, i) => `<div class="brow ${i === sel ? 'sel' : ''}" data-b="${i}">
+      <canvas data-prev="${i}"></canvas>
+      <div class="f"><input data-k="name" placeholder="Item name" value="${esc(b.name)}">
+        <input data-k="category" placeholder="category" list="cats" value="${esc(b.category)}">
+        <select data-k="item_id" title="Save as a new item, or as the picture of an item already here">${itemOpts(b)}</select></div>
+      <button class="btn small danger" data-rm="${i}" title="Delete box">✕</button></div>`).join('')
+      : '<div class="empty">No boxes yet. Drag on the photo to draw one.</div>';
+    boxes.forEach((b, i) => { const c = crop(b, 128), p = $(`[data-prev="${i}"]`); p.width = c.width; p.height = c.height; p.getContext('2d').drawImage(c, 0, 0); });
+  }
+  const redraw = () => { drawBoxes(); drawList(); };
+  redraw();
+
+  $('#blist').oninput = (e) => {
+    const row = e.target.closest('[data-b]'); if (!row) return;
+    const b = boxes[+row.dataset.b], k = e.target.dataset.k;
+    b[k] = e.target.value; b.dirty = true;
+    if (k === 'item_id' && b.item_id) { const it = known.find((i) => i.item_id === b.item_id); b.name = it.name; b.category = it.category || ''; drawList(); }
+    if (k === 'name' && !b.item_id) { const m = matchItem(b.name); if (m) { b.item_id = m.item_id; drawList(); $(`[data-b="${row.dataset.b}"] [data-k=name]`).focus(); } }
+    drawBoxes();
+  };
+  $('#blist').onclick = (e) => {
+    const rm = e.target.closest('[data-rm]'); if (rm) { boxes.splice(+rm.dataset.rm, 1); sel = -1; return redraw(); }
+    const row = e.target.closest('[data-b]'); if (row && sel !== +row.dataset.b) { sel = +row.dataset.b; drawBoxes(); document.querySelectorAll('.brow').forEach((r) => r.classList.toggle('sel', +r.dataset.b === sel)); }
+  };
+
+  // Pointer: draw new box, move a box, or resize from its corner (coordinates kept in 0–1000)
+  let drag = null;
+  const pt = (e) => { const r = stage.getBoundingClientRect();
+    return [Math.min(1000, Math.max(0, ((e.clientX - r.left) / r.width) * 1000)), Math.min(1000, Math.max(0, ((e.clientY - r.top) / r.height) * 1000))]; };
+  stage.onpointerdown = (e) => {
+    e.preventDefault(); stage.setPointerCapture(e.pointerId);
+    const p = pt(e), bx = e.target.closest('.bx');
+    if (bx) { sel = +bx.dataset.i; drag = { mode: e.target.classList.contains('hd') ? 'resize' : 'move', i: sel, start: p, orig: [...boxes[sel].box] }; drawBoxes(); drawListSel(); return; }
+    const ghost = document.createElement('div'); ghost.className = 'drawing'; stage.appendChild(ghost);
+    drag = { mode: 'new', start: p, ghost };
+  };
+  stage.onpointermove = (e) => {
+    if (!drag) return;
+    const p = pt(e), [dx, dy] = [p[0] - drag.start[0], p[1] - drag.start[1]];
+    if (drag.mode === 'new') {
+      const [x1, y1, x2, y2] = [Math.min(p[0], drag.start[0]), Math.min(p[1], drag.start[1]), Math.max(p[0], drag.start[0]), Math.max(p[1], drag.start[1])];
+      Object.assign(drag.ghost.style, { left: x1 / 10 + '%', top: y1 / 10 + '%', width: (x2 - x1) / 10 + '%', height: (y2 - y1) / 10 + '%' });
+      drag.rect = [x1, y1, x2, y2]; return;
+    }
+    const o = drag.orig, b = boxes[drag.i];
+    if (drag.mode === 'move') {
+      const mx = Math.min(Math.max(dx, -o[0]), 1000 - o[2]), my = Math.min(Math.max(dy, -o[1]), 1000 - o[3]);
+      b.box = [o[0] + mx, o[1] + my, o[2] + mx, o[3] + my];
+    } else b.box = [o[0], o[1], Math.max(o[0] + 10, Math.min(1000, o[2] + dx)), Math.max(o[1] + 10, Math.min(1000, o[3] + dy))];
+    b.dirty = true; drawBoxes();
+  };
+  stage.onpointerup = () => {
+    if (!drag) return;
+    if (drag.mode === 'new') {
+      drag.ghost.remove();
+      const r = drag.rect;
+      if (r && r[2] - r[0] > 8 && r[3] - r[1] > 8) {
+        boxes.push({ box: r.map(Math.round), name: '', category: '', item_id: '', dirty: true }); sel = boxes.length - 1; redraw();
+        $(`[data-b="${sel}"] [data-k=name]`)?.focus();
+      }
+    } else { boxes[drag.i].box = boxes[drag.i].box.map(Math.round); drawList(); }
+    drag = null;
+  };
+  function drawListSel() { document.querySelectorAll('.brow').forEach((r) => r.classList.toggle('sel', +r.dataset.b === sel)); $(`[data-b="${sel}"]`)?.scrollIntoView({ block: 'nearest' }); }
+
+  $('#aiFind').onclick = async () => {
+    const btn = $('#aiFind'); btn.disabled = true;
+    $('#aiMsg').innerHTML = `<div class="card"><span class="spin"></span> Asking ${esc(llm.model)} to find the items… this can take a minute.</div>`;
+    try {
+      const k = Math.min(1, 1568 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const r = await api(`/locations/${locId}/detect`, { method: 'POST', body: { image: c.toDataURL('image/jpeg', 0.88), width: c.width, height: c.height } });
+      let added = 0;
+      for (const it of r.items) {
+        const m = matchItem(it.name);
+        if (m && boxes.some((b) => b.item_id === m.item_id)) continue;
+        boxes.push({ box: it.box, name: m ? m.name : it.name, category: m ? m.category || '' : it.category || '', item_id: m ? m.item_id : '', dirty: true });
+        added++;
+      }
+      $('#aiMsg').innerHTML = `<div class="card ok">Found ${r.items.length} items in ${(r.ms / 1000).toFixed(0)} s${added < r.items.length ? `, ${r.items.length - added} already boxed` : ''}. Check the boxes and names, then Save pictures.</div>`;
+      redraw();
+    } catch (e) { $('#aiMsg').innerHTML = `<div class="note">${esc(e.message)}</div>`; }
+    btn.disabled = false;
+  };
+
+  $('#saveMarks').onclick = async () => {
+    const todo = boxes.filter((b) => b.dirty);
+    if (!todo.length) return toast('Nothing changed');
+    if (todo.some((b) => !b.name.trim() && !b.item_id)) return toast('Give every box a name');
+    const btn = $('#saveMarks'); btn.disabled = true;
+    let n = 0;
+    try {
+      for (const b of todo) {
+        btn.textContent = `Saving ${++n} of ${todo.length}…`;
+        if (!b.item_id) {
+          const it = await api('/items', { method: 'POST', body: { name: b.name.trim(), category: b.category, location_id: locId } });
+          b.item_id = it.item_id; known.push(it);
+        } else {
+          const it = known.find((i) => i.item_id === b.item_id);
+          if (it && (b.name.trim() !== it.name || (b.category || '') !== (it.category || ''))) {
+            await api('/items/' + b.item_id, { method: 'PATCH', body: { name: b.name.trim(), category: b.category } });
+          }
+        }
+        const blob = await new Promise((r) => crop(b).toBlob(r, 'image/jpeg', 0.88));
+        await api(`/items/${b.item_id}/photo?source_photo_id=${photoId}&box=${b.box.join(',')}`, { method: 'POST', body: blob, headers: { 'content-type': 'image/jpeg' } });
+        b.dirty = false;
+      }
+      toast(`Saved ${todo.length} pictures`); await loadTree(); go('loc/' + locId);
+    } catch { btn.disabled = false; btn.textContent = 'Save pictures'; }
+  };
 }
 
 loadTree().then(route);

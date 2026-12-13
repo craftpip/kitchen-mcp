@@ -2,6 +2,12 @@ import type Database from 'better-sqlite3';
 import { generateId } from '../../shared/ids.js';
 import { kitchenError, ErrorCode } from '../../shared/errors/catalogue.js';
 import { LocationService } from '../locations/service.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { photosDir, sniffImage, MAX_PHOTO_BYTES } from '../photos/service.js';
+
+/** Box in 0–1000 coordinates of the source photo: [x1, y1, x2, y2]. */
+export type PhotoBox = [number, number, number, number];
 
 export interface Item {
   item_id: string;
@@ -16,6 +22,10 @@ export interface Item {
   tags: string[];
   notes: string | null;
   active: boolean;
+  /** The item's own picture, usually cropped from a drawer photo */
+  photo_url: string | null;
+  photo_source_id: string | null;
+  photo_box: PhotoBox | null;
   created_at: string;
   updated_at: string;
 }
@@ -73,6 +83,9 @@ interface ItemRow {
   tags: string;
   notes: string | null;
   active: number;
+  photo_file: string | null;
+  photo_source_id: string | null;
+  photo_box: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -105,8 +118,11 @@ export class ItemService {
   }
 
   private toItem(row: ItemRow): Item {
+    const { photo_file, ...rest } = row;
     return {
-      ...row,
+      ...rest,
+      photo_url: photo_file ? `/photos/${photo_file}` : null,
+      photo_box: row.photo_box ? (JSON.parse(row.photo_box) as PhotoBox) : null,
       tags: JSON.parse(row.tags) as string[],
       active: row.active === 1,
       location_path: row.location_id ? this.locations.pathString(row.location_id) : null,
@@ -125,6 +141,37 @@ export class ItemService {
   get(itemId: string): Item | undefined {
     const row = this.db.prepare('SELECT * FROM items WHERE item_id = ?').get(itemId) as ItemRow | undefined;
     return row ? this.toItem(row) : undefined;
+  }
+
+  /** Store a picture of the item (replaces the old one). */
+  setPhoto(itemId: string, buf: Buffer, opts?: { source_photo_id?: string; box?: PhotoBox }): Item {
+    const item = this.require(itemId);
+    if (buf.length > MAX_PHOTO_BYTES) {
+      throw kitchenError(ErrorCode.INVALID_ARGUMENT, 'Photo is too large', { details: { size_bytes: buf.length } });
+    }
+    const kind = sniffImage(buf);
+    if (!kind) throw kitchenError(ErrorCode.INVALID_ARGUMENT, 'Not a supported image', { recoverable: true });
+    const old = (this.db.prepare('SELECT photo_file FROM items WHERE item_id = ?').get(itemId) as { photo_file: string | null })
+      .photo_file;
+    const fileName = `${generateId('iphoto')}.${kind[1]}`;
+    fs.writeFileSync(path.join(photosDir(), fileName), buf);
+    const box = opts?.box ? JSON.stringify(opts.box.map((n) => Math.round(Math.min(1000, Math.max(0, n))))) : null;
+    this.db
+      .prepare('UPDATE items SET photo_file = ?, photo_source_id = ?, photo_box = ?, updated_at = ? WHERE item_id = ?')
+      .run(fileName, opts?.source_photo_id ?? null, box, new Date().toISOString(), item.item_id);
+    if (old) fs.rmSync(path.join(photosDir(), old), { force: true });
+    return this.require(itemId);
+  }
+
+  clearPhoto(itemId: string): Item {
+    this.require(itemId);
+    const old = (this.db.prepare('SELECT photo_file FROM items WHERE item_id = ?').get(itemId) as { photo_file: string | null })
+      .photo_file;
+    this.db
+      .prepare('UPDATE items SET photo_file = NULL, photo_source_id = NULL, photo_box = NULL, updated_at = ? WHERE item_id = ?')
+      .run(new Date().toISOString(), itemId);
+    if (old) fs.rmSync(path.join(photosDir(), old), { force: true });
+    return this.require(itemId);
   }
 
   require(itemId: string): Item {

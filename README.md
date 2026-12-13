@@ -32,6 +32,7 @@ The AI never guesses. The server is always the source of truth.
 | ⏰ Expiry Tracking | 🔜 | Get notified before food goes bad, use expiring items first |
 | 🏠 Home Inventory | ✅ | Where is everything? Rooms › cabinets › drawers with photos; tools, chargers, medicines, anything |
 | 🖥️ Dashboard | ✅ | Web dashboard at `/`: search, drawer photos, add/move/remove items |
+| ✂️ Item pictures | ✅ | Mark each item in a drawer photo with a box (by hand, or found by an AI model set in ⚙ Settings: any OpenAI-compatible API); each box is saved as that item's picture |
 
 ---
 

@@ -6,6 +6,7 @@ import type Database from 'better-sqlite3';
 import { LocationService } from '../domain/locations/service.js';
 import { ItemService } from '../domain/items/service.js';
 import { PhotoService, photosDir, MAX_PHOTO_BYTES } from '../domain/photos/service.js';
+import { LlmService } from '../domain/llm/service.js';
 import { KitchenError, ErrorCode } from '../shared/errors/catalogue.js';
 import type { LocationWithChildren } from '../domain/locations/types.js';
 
@@ -27,6 +28,7 @@ export function mountDashboard(app: Express, db: Database.Database): void {
   const locations = new LocationService(db);
   const items = new ItemService(db);
   const photos = new PhotoService(db);
+  const llm = new LlmService(db);
 
   const wrap =
     (fn: (req: Request, res: Response) => unknown) =>
@@ -85,7 +87,7 @@ export function mountDashboard(app: Express, db: Database.Database): void {
   }
 
   const api = express.Router();
-  api.use(express.json({ limit: '1mb' }));
+  api.use(express.json({ limit: '20mb' }));
 
   api.get('/summary', wrap(() => {
     const one = (sql: string) => (db.prepare(sql).get() as { c: number }).c;
@@ -140,6 +142,56 @@ export function mountDashboard(app: Express, db: Database.Database): void {
     }),
   );
   api.delete('/photos/:id', wrap((req) => photos.delete(req.params.id as string)));
+
+  // AI model settings (any OpenAI-compatible API)
+  api.get('/settings', wrap(() => ({ llm: llm.publicSettings() })));
+  api.put('/settings/llm', wrap((req) => {
+    const b = req.body ?? {};
+    return llm.save({
+      base_url: typeof b.base_url === 'string' ? b.base_url : undefined,
+      model: typeof b.model === 'string' ? b.model : undefined,
+      api_key: typeof b.api_key === 'string' ? b.api_key : undefined,
+    });
+  }));
+  api.post('/settings/llm/models', wrap((req) => {
+    const b = req.body ?? {};
+    return llm.models({ base_url: str(b.base_url), api_key: typeof b.api_key === 'string' ? b.api_key : undefined });
+  }));
+  api.post('/settings/llm/test', wrap(() => llm.test()));
+
+  // Find the items in a drawer photo. The browser sends a downscaled JPEG.
+  api.post('/locations/:id/detect', wrap((req) => {
+    const loc = locations.require(req.params.id as string);
+    const b = req.body ?? {};
+    if (typeof b.image !== 'string' || b.image.length < 100) {
+      throw new KitchenError({ code: ErrorCode.INVALID_ARGUMENT, message: 'Send the photo as image (a data: URL)' });
+    }
+    return llm.detect({
+      image: b.image,
+      width: typeof b.width === 'number' ? b.width : undefined,
+      height: typeof b.height === 'number' ? b.height : undefined,
+      place_name: locations.pathString(loc.location_id),
+      known_items: items.list(HH, { location_id: loc.location_id, include_sublocations: false }).map((i) => i.name),
+    });
+  }));
+
+  // An item's own picture (a crop made in the browser, or any photo)
+  api.post(
+    '/items/:id/photo',
+    express.raw({ type: () => true, limit: MAX_PHOTO_BYTES }),
+    wrap((req) => {
+      const buf = req.body as Buffer;
+      if (!Buffer.isBuffer(buf) || buf.length === 0) {
+        throw new KitchenError({ code: ErrorCode.INVALID_ARGUMENT, message: 'Send the image as the request body' });
+      }
+      const box = str(req.query.box)?.split(',').map(Number);
+      return items.setPhoto(req.params.id as string, buf, {
+        source_photo_id: str(req.query.source_photo_id),
+        box: box && box.length === 4 && box.every(Number.isFinite) ? (box as [number, number, number, number]) : undefined,
+      });
+    }),
+  );
+  api.delete('/items/:id/photo', wrap((req) => items.clearPhoto(req.params.id as string)));
 
   api.get('/items', wrap((req) => {
     const q = str(req.query.q);
